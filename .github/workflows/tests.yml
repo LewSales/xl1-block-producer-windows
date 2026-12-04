@@ -1,0 +1,28 @@
+# Runs the repository's own test suite (Tests.ps1) on every pull request and push to main.
+# Tests.ps1 needs no Docker, no producer and no network (see its header). It parses every PowerShell
+# script, checks the compose wiring and shipped config, and runs the alert, publisher, collector,
+# dashboard, config and reference-standard tests.
+# Read-only: no secrets, no signing, no publishing, nothing deployed. Public repository, so Actions
+# minutes cost nothing.
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tests.ps1 (Windows PowerShell, as operators run it)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\Tests.ps1
