@@ -166,7 +166,7 @@ else {
   }
   else {
     $tmp = Join-Path $env:TEMP ('xl1-dash-' + [guid]::NewGuid().ToString('N'))
-    Invoke-Native { git clone --depth 1 https://github.com/LewSales/xl1-block-producer-pi.git $tmp } 'dashboard fetch'
+    Invoke-Native { git clone --depth 1 https://github.com/OxyonLLC/xl1-oxyonode.git $tmp } 'dashboard fetch'
     Copy-Item -Recurse -Force (Join-Path $tmp 'dashboard') $dashDir
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     Say 'fetched from the public repo' 'Green'
