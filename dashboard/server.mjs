@@ -6,6 +6,7 @@
 //   node    — producer container state, written by the host collector timer
 //   system  — Pi vitals from /proc and /sys (temp, throttle, RAM, swap, disk)
 
+import { gzipSync } from 'node:zlib'
 import { readFile, readdir, appendFile, writeFile, mkdir, rename, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { createServer } from 'node:http'
@@ -3850,6 +3851,31 @@ function publicView(board) {
 
 const PAGE = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 
+// One snapshot serves every viewer for a few seconds. The page polls every 5 s
+// per open tab, and on a Pi 3 each snapshot() costs ~100 ms of CPU: two tabs, a
+// phone and a laptop used to mean four rebuilds of the same numbers. The data
+// underneath is collected on its own schedule and is unaffected; this only stops
+// the presentation layer recomputing and re-serialising it per request.
+// Compact JSON and gzip (when the browser asks for it) cut the transfer ~10x;
+// ?pretty keeps the human-readable form behind the page's JSON link.
+const SNAPSHOT_REUSE_MS = 4000
+let snapCache = { at: 0, body: undefined, gz: undefined }
+function snapshotBody(now = Date.now()) {
+  if (!snapCache.body || now - snapCache.at >= SNAPSHOT_REUSE_MS) {
+    snapCache = { at: now, body: JSON.stringify(snapshot()), gz: undefined }
+  }
+  return snapCache
+}
+function sendJson(req, res, entry, pretty) {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'accept-encoding' }
+  if (pretty) return res.writeHead(200, headers).end(JSON.stringify(JSON.parse(entry.body), null, 2))
+  if (/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) {
+    entry.gz ??= gzipSync(entry.body, { level: 6 })
+    return res.writeHead(200, { ...headers, 'content-encoding': 'gzip' }).end(entry.gz)
+  }
+  return res.writeHead(200, headers).end(entry.body)
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`)
 
@@ -3877,8 +3903,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/api/status') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-      .end(JSON.stringify(snapshot(), null, 2))
+    sendJson(req, res, snapshotBody(), url.searchParams.has('pretty'))
     return
   }
 
@@ -3894,7 +3919,7 @@ const server = createServer(async (req, res) => {
 // Docker daemon, or a Pi. `overall` and `pollNode` in particular encode the
 // contract with xl1-collect.sh, which is where two silent failures have already
 // hidden.
-export { standingView, softwareView, hostPublicView, fleetPublicView, selfOvercount, attributedReward, historyBlock, backfillHistory, singleFlight, publicRewards, historyDoc, restoreHistory, initHistory, chainHistory, liveAttributed, STEP_REWARD_ADDRESS, protocolBlockReward, protocolProducerReward, recordedRewards, accountBlock, ledger, ledgerDoc, restoreLedger, rewardsView, exactXl1, REWARD_ERAS, eligibilityVerdict, nodeView, blocksSinceOwn, chainEvidence, ELIGIBILITY_CHAIN_BLOCKS, CHAIN_FRESH_MS, ELIGIBILITY_WARMUP_MS, nextReleaseDelay, CLI_RETRY_MS, CLI_CHECK_MS, formatXl1, versionLag, decodeThrottle, mountRemedy, missingStatusReason, blockEpoch, perHour, overall, derived, envStr, envNum, pollNode, snapshot, state, history, trendDaily, loadTrend, trend, peerBoard, loadPeers, persistPeers, scanProduction, backfillDays, peers, production, days, dayKey, recentKeys, networkView, concentration, shareDrift, producerChurn, observeBatch, gapPercentile, chainObs, GAP_EDGES, sumDays, pollAlerts, prunePeers, peersEvicted, PEERS_MAX, fleetView, fleetSummary, fleetProducers, pollFleet, payloadSummary, timePayloadView, evmEndpoint, SLOW_PAYLOAD_MS, PAYLOAD_ALERT_SHARE, PAYLOAD_ALERT_MIN, fleet, FLEET, publicView, pollPrice, priceView, NO_MARKET, continuity, pollSystem, HOST_PLATFORM }
+export { snapshotBody, SNAPSHOT_REUSE_MS, standingView, softwareView, hostPublicView, fleetPublicView, selfOvercount, attributedReward, historyBlock, backfillHistory, singleFlight, publicRewards, historyDoc, restoreHistory, initHistory, chainHistory, liveAttributed, STEP_REWARD_ADDRESS, protocolBlockReward, protocolProducerReward, recordedRewards, accountBlock, ledger, ledgerDoc, restoreLedger, rewardsView, exactXl1, REWARD_ERAS, eligibilityVerdict, nodeView, blocksSinceOwn, chainEvidence, ELIGIBILITY_CHAIN_BLOCKS, CHAIN_FRESH_MS, ELIGIBILITY_WARMUP_MS, nextReleaseDelay, CLI_RETRY_MS, CLI_CHECK_MS, formatXl1, versionLag, decodeThrottle, mountRemedy, missingStatusReason, blockEpoch, perHour, overall, derived, envStr, envNum, pollNode, snapshot, state, history, trendDaily, loadTrend, trend, peerBoard, loadPeers, persistPeers, scanProduction, backfillDays, peers, production, days, dayKey, recentKeys, networkView, concentration, shareDrift, producerChurn, observeBatch, gapPercentile, chainObs, GAP_EDGES, sumDays, pollAlerts, prunePeers, peersEvicted, PEERS_MAX, fleetView, fleetSummary, fleetProducers, pollFleet, payloadSummary, timePayloadView, evmEndpoint, SLOW_PAYLOAD_MS, PAYLOAD_ALERT_SHARE, PAYLOAD_ALERT_MIN, fleet, FLEET, publicView, pollPrice, priceView, NO_MARKET, continuity, pollSystem, HOST_PLATFORM }
 
 // Only run as a server when executed directly, not when imported by a test.
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
