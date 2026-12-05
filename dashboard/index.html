@@ -120,6 +120,15 @@
   /* A section is a heading and a divider, not another bordered box around its
      cards -- that would be a fourth layer of box-in-box (page, section, card,
      mini metric tile) for a grouping that only needs to read as structural. */
+  section.group { background: none; border: 0; border-radius: 0; padding: 0; overflow: visible; }
+  section.group > .group-grid { margin-top: 12px; }
+  .glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 900px) { .glance { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .glance > div { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--g, var(--line)); border-radius: 8px; padding: 8px 12px; min-width: 0; }
+  .glance .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .glance .v { font-size: 15px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+  .glance .ok { --g: var(--ok); } .glance .warn { --g: var(--warn); } .glance .bad { --g: var(--bad); }
+  .feed-chip { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: middle; }
   .group-heading {
     margin: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line);
     font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em;
@@ -179,7 +188,7 @@
   /* Four columns stretched across a 1280px card put the name and its numbers at
      opposite edges, which is a lot of eye travel to compare two rows. */
   /* Seven columns now, above the block race: both tables share one cap so they line up. */
-  table.board, table.rc { max-width: 1100px; }
+  table.board, table.rc { max-width: none; }
   .you-badge {
     display: inline-block; font-size: 9px; font-weight: 700; letter-spacing: 0.04em;
     padding: 1px 5px; border-radius: 999px; background: var(--accent); color: #17130a;
@@ -347,7 +356,7 @@
   /* Producer identity: the same operator groups and colours as oxyon.io/xl1/producers/.
      "Other" (no established owner) gets no operator colour, only a dashed outline. */
   :root {
-    --op-oxyon-light: #E6C56A; --op-oxyon-dark: #98701D;
+    --op-oxyon-light: #E6C56A; --op-oxyon-medium: #C29A3F; --op-oxyon-dark: #98701D;
     --op-jim-light: #80B9F1; --op-jim-dark: #24548C;
     --op-freecryptoa-light: #83D4A7; --op-freecryptoa-dark: #176A48;
     --op-system-light: #C7CBD1; --op-system-medium: #858B95; --op-system-dark: #454B55;
@@ -463,6 +472,10 @@ const OPERATORS = {
     '30251291ac55017d90a3c892ab5604bdacf9bcde': ['Jim · Pi 4 (2)', 'jim', 'dark'],
     fb4c535221f91c1811bd42f70b6ec305aa658551: ['FreeCryptoA', 'freecryptoa', 'dark'],
     c3d1a1c9781a41e69c0d0892ac6541f50151979f: ['FreeCryptoA (2)', 'freecryptoa', 'light'],
+    // The Windows host's second Mainnet producer (main-653e). Same full address in oxyon.io's
+    // registry ("Oxyon · Windows (2)", named by Oxyon's owner 2026-10-17), the observer feed
+    // ("Oxyon-windows-2") and this host's peer labels ("LewSales-3").
+    a9304753eade52dd22b1a6fc519b571a4dc2653e: ['Oxyon · Windows (2)', 'oxyon', 'medium'],
     // XYO's internal producers: the only Mainnet signers until external operators were admitted (2026-10-06).
     cd8f4d09564ae6a9c90f05c8bc31197c651f5f18: ['XYO · System cd8f', 'system', 'dark'],
     '3c4ef49e493d8d1800b62fc032372d8572abd8e1': ['XYO · System 3c4e', 'system', 'medium'],
@@ -506,6 +519,34 @@ function maybeLoadRace(net) {
     .finally(() => { RACE.busy = false })
 }
 const racePct = (x) => (x === undefined || x === null || !Number.isFinite(x)) ? '—' : (x * 100).toFixed(1) + '%'
+const RACE_STALE_MS = 30 * 60 * 1000
+// valid: fresh and carrying observations · empty: fresh, no observations · stale · unavailable
+function raceFeedState(now = Date.now()) {
+  if (RACE.err) return { state: 'unavailable', cls: 'bad', text: 'unavailable', detail: RACE.err }
+  const r = RACE.data
+  if (!r) return { state: 'loading', cls: '', text: 'loading', detail: '' }
+  const at = typeof r.generatedAt === 'number' ? r.generatedAt : Date.parse(r.generatedAt)
+  if (!Number.isFinite(at) || now - at > RACE_STALE_MS) return { state: 'stale', cls: 'warn', text: 'stale', detail: Number.isFinite(at) ? 'last published ' + new Date(at).toLocaleString() : 'no publish time' }
+  if (!(r.heights ?? []).length || !Number(r.heightsAnalysed ?? 0)) return { state: 'empty', cls: 'warn', text: 'fresh, no observations', detail: 'published ' + new Date(at).toLocaleTimeString() + ' but recorded no heights (known limitation)' }
+  return { state: 'valid', cls: 'ok', text: 'observing', detail: num(r.heightsAnalysed) + ' heights, published ' + new Date(at).toLocaleTimeString() }
+}
+function glanceRow(d) {
+  const problems = d.problems ?? []
+  const st = d.status === 'ok' ? 'ok' : d.status === 'down' ? 'bad' : 'warn'
+  const age = d.generatedAt ? (Date.now() - new Date(d.generatedAt).getTime()) / 1000 : Infinity
+  const nodeStale = !!d.node?.stale
+  const active = d.alerts?.active ?? []
+  const alertCls = active.length ? 'bad' : (d.alerts?.running ? 'ok' : 'warn')
+  const alertText = active.length ? `${num(active.length)} active` : d.alerts?.running ? 'armed · none active' : (d.alerts?.installed ? 'not running' : 'not installed')
+  const fs = raceFeedState()
+  const cell = (cls, k, v, title = '') => `<div class="${cls}"${title ? ` title="${esc(title)}"` : ''}><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`
+  return `<div class="glance" style="--mo:5" role="group" aria-label="At a glance">`
+    + cell(st, 'Status', esc(problems.length ? problems.join(' · ') : (d.status === 'ok' ? 'OK' : d.status ?? '—')))
+    + cell(nodeStale || age > 120 ? 'warn' : 'ok', 'Data', nodeStale ? 'producer data stale' : `current · ${Number.isFinite(age) ? Math.round(age) + 's old' : '—'}`)
+    + cell(alertCls, 'Alerts', esc(alertText))
+    + cell(fs.cls || '', 'Observer feed', esc(fs.text), fs.detail)
+    + `</div>`
+}
 function raceSelf(self) { return RACE.data?.producers?.find((p) => p.address === self) }
 function raceCard(self) {
   // Research, not a scoreboard. What decides a height is the chain's finalizer;
@@ -513,8 +554,12 @@ function raceCard(self) {
   // not the network's selection order. Kept for diagnostics; the production
   // figures that matter (recorded wins, share, rank) lead the page.
   const r = RACE.data
-  const body = !r
-    ? `<div class="sub">${RACE.err ? 'The observer feed could not be read (' + esc(RACE.err) + ').' : 'Loading the observer feed…'}</div>`
+  const fs = raceFeedState()
+  const body = fs.state === 'unavailable'
+    ? `<div class="sub">The observer feed could not be read (${esc(fs.detail)}).</div>`
+    : !r ? '<div class="sub">Loading the observer feed…</div>'
+    : fs.state === 'empty'
+      ? `<div class="sub">The observer published recently but recorded no observations: a fresh timestamp, no data. Recorded production above is unaffected; this is a known limitation of this network's observer.</div>`
     : (() => {
       const byName = new Map((r.producers ?? []).map((p) => [p.name, p.address]))
       const addrOf = (k) => byName.get(k) ?? (r.producers ?? []).find((p) => k && p.address?.startsWith(String(k).toLowerCase()))?.address ?? ''
@@ -550,7 +595,7 @@ function raceCard(self) {
           A candidate seen is not a block won, and arrival order here is this observer's view, not the network's. The published finalizer (xl1-sdk 5.10.7, since 22–23 Nov 2026) ranks candidates by recent-producer priority, then a hash draw; arrival gets a candidate considered, it does not decide the height.</div>`
     })()
   return `<section class="card-full" style="--c: var(--acc-race); --mo:990">
-      <h2><span class="ico" aria-hidden="true">🔬</span>Candidate arrivals (observer)</h2>${body}</section>`
+      <h2><span class="ico" aria-hidden="true">🔬</span>Candidate arrivals (observer)<span class="feed-chip ${fs.cls}" title="${esc(fs.detail)}">${esc(fs.text)}</span></h2>${fs.state === 'stale' ? `<div class="sub warn">Stale: ${esc(fs.detail)}. Figures below are historical.</div>` : ''}${body}</section>`
 }
 
 const pdot = (addr) => {
@@ -717,15 +762,16 @@ function kpiRow(d) {
   // computes it, so this page, the Pi panel and oxyon.io/xl1 agree. The lifetime
   // rank from this node's own scan follows, labelled.
   const h1 = d.standing?.windows?.['1h']
-  const lifetime = pb.selfRank !== undefined ? `lifetime #${num(pb.selfRank)} of ${num(pb.producers)}` : null
+  const lifetime = pb.selfRank !== undefined ? `#${num(pb.selfRank)} of ${num(pb.producers)} since ${pb.since ? new Date(pb.since).toLocaleDateString() : 'scan start'}` : null
   const rankVal = h1?.rank ? `#${num(h1.rank)}` : pb.selfRank !== undefined ? `#${num(pb.selfRank)}` : '—'
   const rankSub = h1?.rank
     ? `last hour, of ${num(h1.of)}${d.standing.stale ? ' (stale)' : ''}${lifetime ? ` · ${lifetime}` : ''}`
-    : pb.selfRank !== undefined ? `lifetime, of ${num(pb.producers)} producers` : 'not seen yet'
+    : pb.selfRank !== undefined ? `this node's scan, of ${num(pb.producers)} producers` : 'not seen yet'
   const last24 = bw.day24h
   const last24Sub = bw.day24h === undefined ? 'collecting'
     : bw.day24hComplete ? 'rolling 24h' : `${Math.round((bw.day24hSpanSeconds ?? 0) / 3600)}h so far`
   const shareVal = dv.producedSharePercent !== undefined ? `${dv.producedSharePercent}%` : '—'
+  const scanSince = pb.since ? new Date(pb.since).toLocaleDateString() : null
   const blockOk = d.chain?.ok === true
   const blockVal = blockOk ? num(d.chain.currentBlock) : (d.chain?.ok === false ? 'Unreachable' : '—')
 
@@ -733,7 +779,7 @@ function kpiRow(d) {
     tile(10, '🏆', 'Blocks won', blocksWon !== undefined ? num(blocksWon) : '—', blocksWon === undefined ? 'none observed' : null, blocksWon === undefined ? 'sub' : '', '--acc-producer'),
     tile(20, '🏅', 'Network rank', rankVal, rankSub, rankVal === '—' ? 'sub' : '', '--acc-network'),
     tile(30, '🕐', 'Last 24h', last24 !== undefined ? num(last24) : '—', last24Sub, last24 === undefined ? 'sub' : '', '--acc-race'),
-    tile(40, '🥧', 'Observed share', shareVal, shareVal === '—' ? null : 'of scanned blocks', shareVal === '—' ? 'sub' : '', '--acc-network'),
+    tile(40, '🥧', 'Observed share', shareVal, shareVal === '—' ? null : (scanSince ? `all blocks since ${scanSince} · this node's scan` : 'of scanned blocks'), shareVal === '—' ? 'sub' : '', '--acc-network'),
     tile(45, '⛓️', 'Current block', blockVal, blockOk ? 'current' : null, blockOk ? '' : 'bad', '--acc-chain'),
     // Production share for a stated window, counted from recorded blocks (oxyon.io API v1).
     // It replaced the observer's "race win rate", which was conditional on a candidate
@@ -1827,6 +1873,7 @@ function render(d) {
       <h2><span class="ico" aria-hidden="true">🏁</span>Producer standings</h2>
       ${mine
         ? `<div class="big">#${num(mine.rank)} <span style="font-size:14px;color:var(--muted)">of ${num(pb.producers)}</span></div>
+           <div class="sub">by all blocks this node has scanned${pb.since ? ` since ${new Date(pb.since).toLocaleDateString()}` : ''} (this node's chain scan) · the rank tile above is the last hour, from oxyon.io</div>
            ${gapLine}`
         : `<div class="big sub" style="font-size:16px">not seen yet</div>
            <div class="sub">this node has not signed a block in the ${num(pb.scannedBlocks)} scanned</div>`}
@@ -1878,14 +1925,29 @@ function render(d) {
     : ''
 
   if (softwareCard) groups.performance.splice(groups.performance.length ? 1 : 0, 0, softwareCard)
+  // Five sections answering, in order: is it producing; is it healthy; what has it
+  // earned; what is the network doing; and the research behind it. Cards are routed
+  // by title so a card's own code does not need to know where it is shown.
+  const SECTIONS = [
+    ['production', '🏆', 'Production', ['Producer', 'Producer standings', 'Trends']],
+    ['health', '🩺', 'Operational health', ['Alerts', 'Software &amp; host', 'Raspberry Pi', 'Host', 'Latency', 'Time payload', 'Continuity']],
+    ['rewards', '💰', 'Rewards &amp; earnings', ['Rewards', 'What it is worth']],
+    ['network', '🌐', 'Network intelligence', ['Chain', 'XL1 Network', 'Block time', 'Producer movement', 'Fleet']],
+    ['research', '🔬', 'Research &amp; diagnostics', ['Operations', 'Candidate submissions', 'Candidate arrivals (observer)']],
+  ]
+  const titleOf = (c) => (c.match(/<h2>[\s\S]*?<\/span>([^<]+)/) ?? [])[1]?.trim() ?? ''
+  const home = (t) => SECTIONS.find(([, , , titles]) => titles.includes(t))?.[0] ?? 'research'
+  const routed = Object.fromEntries(SECTIONS.map(([k]) => [k, []]))
+  for (const c of [...Object.values(groups).flat(), raceCard(SELF_ADDR(d))]) routed[home(titleOf(c))].push(c)
+  const sectionsHtml = SECTIONS.map(([k, icon, title, titles], si) => {
+    const cards = routed[k].sort((a, b) => titles.indexOf(titleOf(a)) - titles.indexOf(titleOf(b)))
+      .map((c, i) => c.replace(/--mo:\s*\d+/, `--mo:${100 * (si + 1) + i}`))
+    return cards.length ? `<section class="group" id="sec-${k}"><h2 class="group-heading"><span class="ico" aria-hidden="true">${icon}</span>${title}</h2><div class="group-grid">${cards.join('')}</div></section>` : ''
+  }).join('')
   $('grid').innerHTML = bannerHtml
+    + glanceRow(d)
     + `<div class="kpi-row">${kpiRow(d)}</div>`
-    + groupSection('🏁', 'Standings', groups.race)
-    + groupSection('⚡', 'Producer performance', groups.performance)
-    + groupSection('📶', 'Network health', groups.network)
-    + groupSection('🔥', 'Production performance', groups.production)
-    + groupSection('📊', 'Analytics', groups.analytics)
-    + groupSection('🔬', 'Research & diagnostics', [raceCard(SELF_ADDR(d))])
+    + sectionsHtml
     + logHtml
 
   $('foot').innerHTML = (d.problems?.length
