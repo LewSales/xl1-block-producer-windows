@@ -146,13 +146,15 @@ const FULL = {
 test('every card sorts into exactly one of the five topic groups', () => {
   const els = renderTo(FULL)
   const groups = groupsOf(els.grid.innerHTML)
-  assert.deepEqual(Object.keys(groups), ['Standings &amp; race', 'Producer performance', 'Network health', 'Production performance', 'Analytics'],
-    'the five groups must appear in this order, and only these five: standings and the race lead')
-  assert.deepEqual(groups['Standings &amp; race'], ['Producer standings', 'Block race'])
+  assert.deepEqual(Object.keys(groups), ['Standings', 'Producer performance', 'Network health', 'Production performance', 'Analytics', 'Research &amp; diagnostics'],
+    'the six groups must appear in this order: recorded production leads, observer research comes last')
+  assert.deepEqual(groups['Standings'], ['Producer standings'])
+  assert.deepEqual(groups['Research &amp; diagnostics'], ['Candidate arrivals (observer)'],
+    'arrival order is diagnostics, not a production outcome: it must not lead the page')
   assert.deepEqual(groups['Producer performance'], ['Producer', 'Software & host', 'Rewards', 'What it is worth', 'Trends'],
     'Software & host is the second box: the versions a node runs should never be buried')
   assert.deepEqual(groups['Network health'], ['Chain', 'Alerts', 'XL1 Network'])
-  assert.deepEqual(groups['Production performance'], ['Operations', 'Candidate race', 'Latency'])
+  assert.deepEqual(groups['Production performance'], ['Operations', 'Candidate submissions', 'Latency'])
   assert.deepEqual(groups['Analytics'], ['Block time', 'Continuity', 'Producer movement', 'Fleet', 'Raspberry Pi'])
 })
 
@@ -170,13 +172,14 @@ test('the ineligibility banner and the log sit outside every group', () => {
 test('mobile order matches the sequence the brief specifies, KPIs and cards alike', () => {
   const grid = renderTo(FULL).grid.innerHTML
   assert.deepEqual(mobileOrder(grid), [
-    'Blocks won', 'Network rank', 'Last 24h', 'Observed share', 'Current block', 'Race win rate',
-    'Producer standings', 'Block race',
+    'Blocks won', 'Network rank', 'Last 24h', 'Observed share', 'Current block', 'Share, last hour',
+    'Producer standings',
     'Chain',
     'Producer', 'Software & host', 'Rewards', 'What it is worth', 'Trends',
     'XL1 Network', 'Alerts',
-    'Operations', 'Candidate race', 'Latency',
+    'Operations', 'Candidate submissions', 'Latency',
     'Block time', 'Producer movement', 'Fleet', 'Raspberry Pi', 'Continuity',
+    'Candidate arrivals (observer)',
     // The log is last on phones too (it carried no order and floated to the top).
     'Producer log — newest first (40 lines)',
   ])
@@ -260,4 +263,12 @@ test('the header shows the dashboard and xl1-cli versions', () => {
   assert.match(els.verchip.innerHTML, /dashboard <b>9\.9\.9<\/b>.*xl1-cli <b>5\.3\.2<\/b>/)
   const behind = renderTo({ ...FULL, release: { ...FULL.release, installed: '5.3.1', lag: 'patch' } })
   assert.match(behind.verchip.innerHTML, /xl1-cli <b class="warn">5\.3\.1<\/b>/, 'a CLI behind the latest release is flagged')
+})
+
+test('no second-place statistics and no pre-22-Nov rule claims in the rendered page', () => {
+  const grid = renderTo(FULL).grid.innerHTML
+  for (const stale of ['Wins when 2nd', '2nd valid arrival', 'newest of the first two', 'Race win rate', 'cannot win while another']) {
+    assert.ok(!grid.includes(stale), `stale race wording still rendered: ${stale}`)
+  }
+  assert.match(grid, /a submission is not a block win/)
 })
