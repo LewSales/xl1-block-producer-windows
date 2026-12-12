@@ -113,6 +113,24 @@ if (-not $DashboardOnly) {
   }
   else { Say 'entrypoint already compiled' }
 
+  # xl1-cli 5.8.7+ rejects a reward address written with a 0x prefix (it wants
+  # exactly 40 lowercase hex characters) and the producer exits at start. Most
+  # operators wrote it as 0x..., so an auto-update would put their producer in a
+  # restart loop. Normalise it in the compiled entrypoint: same address, so
+  # rewards are unchanged. Upstream passes the value through as given; drop this
+  # once it normalises it itself.
+  $entry = Join-Path $Upstream 'dist\node\entrypoint.mjs'
+  $rewardFrom = 'const rewardAddress = rewardAddressRaw?.trim();'
+  $rewardTo = 'const rewardAddress = rewardAddressRaw?.trim().replace(/^0x/i, "").toLowerCase();'
+  $entryText = [IO.File]::ReadAllText($entry)
+  if ($entryText.Contains($rewardFrom)) {
+    [IO.File]::WriteAllText($entry, $entryText.Replace($rewardFrom, $rewardTo), (New-Object Text.UTF8Encoding($false)))
+    if (-not ([IO.File]::ReadAllText($entry).Contains($rewardTo))) { Die 'reward-address normalisation did not apply' }
+    Say 'reward address: 0x prefix normalised in the entrypoint'
+  }
+  elseif ($entryText -match 'replace\(/\^0x/i') { Say 'reward address: entrypoint already normalises it' }
+  else { Die 'upstream entrypoint changed: re-check reward-address handling before building' }
+
   # Name the outgoing image before the build below overwrites xl1:local --
   # xl1-autoupdate.ps1 already does this before calling here, but a manual run
   # (this docstring's own example: -CliVersion 5.3.1) did not, so a bad build
