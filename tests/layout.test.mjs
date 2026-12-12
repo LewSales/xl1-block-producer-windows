@@ -60,7 +60,7 @@ function mobileOrder(fragment) {
 // Group membership: which <section class="group"> a card's heading falls
 // inside. Parsed from the rendered string, not the source -- this is what a
 // browser actually receives.
-const groupRe = /<section class="group"><h2 class="group-heading">(?:\s*<span[^>]*>[^<]*<\/span>)?\s*([^<]+)<\/h2><div class="group-grid">([\s\S]*?)<\/div><\/section>/g
+const groupRe = /<section class="group"[^>]*><h2 class="group-heading">(?:\s*<span[^>]*>[^<]*<\/span>)?\s*([^<]+)<\/h2><div class="group-grid">([\s\S]*?)<\/div><\/section>/g
 const cardTitleRe = /<h2[^>]*>(?:\s*<span[^>]*>[^<]*<\/span>)?\s*([^<]+)/g
 function groupsOf(gridHtml) {
   const out = {}
@@ -143,17 +143,17 @@ const FULL = {
   history: { height: [100, 105, 110, 118, 130], reward: [0, 50, 50, 100, 150], tempC: [50, 52, 51, 55, 54] },
 }
 
-test('every card sorts into exactly one of the five topic groups', () => {
+test('every card sorts into exactly one of the five sections, in the owner order', () => {
   const els = renderTo(FULL)
   const groups = groupsOf(els.grid.innerHTML)
-  assert.deepEqual(Object.keys(groups), ['Standings &amp; race', 'Producer performance', 'Network health', 'Production performance', 'Analytics'],
-    'the five groups must appear in this order, and only these five: standings and the race lead')
-  assert.deepEqual(groups['Standings &amp; race'], ['Producer standings', 'Block race'])
-  assert.deepEqual(groups['Producer performance'], ['Producer', 'Software & host', 'Rewards', 'What it is worth', 'Trends'],
-    'Software & host is the second box: the versions a node runs should never be buried')
-  assert.deepEqual(groups['Network health'], ['Chain', 'Alerts', 'XL1 Network'])
-  assert.deepEqual(groups['Production performance'], ['Operations', 'Candidate race', 'Latency'])
-  assert.deepEqual(groups['Analytics'], ['Block time', 'Continuity', 'Producer movement', 'Fleet', 'Raspberry Pi'])
+  assert.deepEqual(Object.keys(groups), ['Production', 'Operational health', 'Rewards &amp; earnings', 'Network intelligence', 'Research &amp; diagnostics'],
+    'production first, research last (owner 2026-12-05)')
+  assert.deepEqual(groups['Production'], ['Producer', 'Producer standings', 'Trends'])
+  assert.deepEqual(groups['Operational health'], ['Alerts', 'Software & host', 'Raspberry Pi', 'Latency', 'Continuity'])
+  assert.deepEqual(groups['Rewards &amp; earnings'], ['Rewards', 'What it is worth'])
+  assert.deepEqual(groups['Network intelligence'], ['Chain', 'XL1 Network', 'Block time', 'Producer movement', 'Fleet'])
+  assert.deepEqual(groups['Research &amp; diagnostics'], ['Operations', 'Candidate submissions', 'Candidate arrivals (observer)'],
+    'arrival order is diagnostics, not a production outcome')
 })
 
 test('the ineligibility banner and the log sit outside every group', () => {
@@ -170,13 +170,12 @@ test('the ineligibility banner and the log sit outside every group', () => {
 test('mobile order matches the sequence the brief specifies, KPIs and cards alike', () => {
   const grid = renderTo(FULL).grid.innerHTML
   assert.deepEqual(mobileOrder(grid), [
-    'Blocks won', 'Network rank', 'Last 24h', 'Observed share', 'Current block', 'Race win rate',
-    'Producer standings', 'Block race',
-    'Chain',
-    'Producer', 'Software & host', 'Rewards', 'What it is worth', 'Trends',
-    'XL1 Network', 'Alerts',
-    'Operations', 'Candidate race', 'Latency',
-    'Block time', 'Producer movement', 'Fleet', 'Raspberry Pi', 'Continuity',
+    'Blocks won', 'Network rank', 'Last 24h', 'Observed share', 'Current block', 'Share, last hour',
+    'Producer', 'Producer standings', 'Trends',
+    'Alerts', 'Software & host', 'Raspberry Pi', 'Latency', 'Continuity',
+    'Rewards', 'What it is worth',
+    'Chain', 'XL1 Network', 'Block time', 'Producer movement', 'Fleet',
+    'Operations', 'Candidate submissions', 'Candidate arrivals (observer)',
     // The log is last on phones too (it carried no order and floated to the top).
     'Producer log — newest first (40 lines)',
   ])
@@ -185,7 +184,7 @@ test('mobile order matches the sequence the brief specifies, KPIs and cards alik
 test('a card missing for want of data just disappears -- it does not strand its group', () => {
   const noLatencyOrRace = { ...FULL, derived: { ...FULL.derived, latency: undefined, race: undefined } }
   const groups = groupsOf(renderTo(noLatencyOrRace).grid.innerHTML)
-  assert.deepEqual(groups['Production performance'], ['Operations'],
+  assert.deepEqual(groups['Research &amp; diagnostics'], ['Operations', 'Candidate arrivals (observer)'],
     'the group renders with whatever it has; a missing card leaves no gap, no error, no empty stack')
 })
 
@@ -260,4 +259,47 @@ test('the header shows the dashboard and xl1-cli versions', () => {
   assert.match(els.verchip.innerHTML, /dashboard <b>9\.9\.9<\/b>.*xl1-cli <b>5\.3\.2<\/b>/)
   const behind = renderTo({ ...FULL, release: { ...FULL.release, installed: '5.3.1', lag: 'patch' } })
   assert.match(behind.verchip.innerHTML, /xl1-cli <b class="warn">5\.3\.1<\/b>/, 'a CLI behind the latest release is flagged')
+})
+
+test('no second-place statistics and no pre-22-Nov rule claims in the rendered page', () => {
+  const grid = renderTo(FULL).grid.innerHTML
+  for (const stale of ['Wins when 2nd', '2nd valid arrival', 'newest of the first two', 'Race win rate', 'cannot win while another']) {
+    assert.ok(!grid.includes(stale), `stale race wording still rendered: ${stale}`)
+  }
+  assert.match(grid, /a submission is not a block win/)
+})
+
+function loadInternals() {
+  const document = { getElementById: () => ({}), hidden: false, addEventListener: () => {} }
+  const sandbox = { document, console, Date, Math, Number, String, Array, Object, URL, location: { search: '' } }
+  vm.createContext(sandbox)
+  vm.runInContext(renderSource + '\nglobalThis.__x = { raceFeedState, RACE, glanceRow, opOf, setNet: (n) => { NET = n } }', sandbox)
+  return sandbox.__x
+}
+
+test('observer feed: valid, fresh-but-empty, stale and unavailable are four different states', () => {
+  const x = loadInternals()
+  const now = Date.now()
+  x.RACE.data = { generatedAt: now - 60_000, heights: [{ n: 1 }], heightsAnalysed: 10 }
+  assert.equal(x.raceFeedState(now).state, 'valid')
+  x.RACE.data = { generatedAt: now - 60_000, heights: [], heightsAnalysed: 0 }
+  assert.equal(x.raceFeedState(now).state, 'empty', 'a fresh timestamp with no observations is not a healthy observer')
+  x.RACE.data = { generatedAt: now - 2 * 60 * 60_000, heights: [{ n: 1 }], heightsAnalysed: 10 }
+  assert.equal(x.raceFeedState(now).state, 'stale')
+  x.RACE.err = 'no valid race feed in either telemetry repository'
+  assert.equal(x.raceFeedState(now).state, 'unavailable')
+})
+
+test('at a glance: status, data freshness, alerts and the observer feed sit above the KPIs', () => {
+  const grid = renderTo(FULL).grid.innerHTML
+  assert.ok(grid.indexOf('class="glance"') < grid.indexOf('kpi-row'), 'glance strip precedes the KPI row')
+  for (const k of ['Status', 'Data', 'Alerts', 'Observer feed']) assert.match(grid, new RegExp(`<div class="k">${k}</div>`))
+})
+
+test('a930…653e is Oxyon · Windows (2) on Mainnet, not Other', () => {
+  const x = loadInternals()
+  x.setNet('mainnet')
+  assert.deepEqual({ ...x.opOf('0xA9304753EADE52DD22B1A6FC519B571A4DC2653E') }, { name: 'Oxyon · Windows (2)', group: 'oxyon', shade: 'medium' })
+  x.setNet('sequence')
+  assert.equal(x.opOf('a9304753eade52dd22b1a6fc519b571a4dc2653e').group, 'other', 'it produces on Mainnet only; no Sequence identity is invented')
 })

@@ -2597,3 +2597,14 @@ test('public fleet view: each local producer with its network and interval, noth
   m.state.node = { ok: true }
   assert.equal(m.fleetPublicView(), undefined)
 })
+
+test('one status snapshot is shared by every viewer for a few seconds, then rebuilt', () => {
+  const t0 = 1_900_000_000_000
+  const a = m.snapshotBody(t0)
+  assert.equal(m.snapshotBody(t0 + m.SNAPSHOT_REUSE_MS - 1), a, 'inside the reuse window the same serialised body is served')
+  const b = m.snapshotBody(t0 + m.SNAPSHOT_REUSE_MS)
+  assert.notEqual(b, a, 'at the window edge the snapshot is rebuilt')
+  assert.ok(m.SNAPSHOT_REUSE_MS <= 5000, 'never staler than one page refresh (5 s)')
+  assert.ok(!b.body.includes('\n'), 'compact JSON, not pretty-printed')
+  assert.ok(JSON.parse(b.body).generatedAt, 'still the full snapshot')
+})
